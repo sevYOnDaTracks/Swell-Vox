@@ -3,10 +3,11 @@
 #include <juce_dsp/juce_dsp.h>
 #include "BinaryData.h"
 #include "VoxDSP.h"
+#include "VoxMeter.h"
 class LiftProcessor;
 namespace {
-const juce::Colour background{0xff1b1c20}, screen{0xff121316}, border{0xff34353b};
-const juce::Colour text{0xffeeeef1}, dim{0xffa4a5af}, accent{0xffaebeff}, original{0xff8891a3};
+const juce::Colour background{0xff1b1c20}, border{0xff34353b};
+const juce::Colour text{0xffeeeef1}, dim{0xffa4a5af}, accent{0xffaebeff};
 void label(juce::Graphics& g,const juce::String& s,juce::Rectangle<float> r,float size,juce::Colour colour,juce::Justification align=juce::Justification::left,bool bold=false)
 {g.setColour(colour);g.setFont(juce::FontOptions(size,bold?juce::Font::bold:juce::Font::plain));g.drawText(s,r,align);}
 }
@@ -37,7 +38,7 @@ class LiftEditor : public juce::AudioProcessorEditor,private juce::Timer {
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ba;
  juce::ComboBox presets;juce::TextButton reset{"Retablir"},slotA{"A"},slotB{"B"},copy{"A > B"};
  float slots[2][6]={{35,25,25,25,25,50},{35,25,25,25,25,50}};
- float scale=1.f; int active=0,head=0;float history[2][180]{},levels[2]{};
+ float scale=1.f; int active=0;voxmeter::State meter;
  void setValues(const float*);void saveSlot();void timerCallback() override;
 public:
  explicit LiftEditor(LiftProcessor&);
@@ -67,7 +68,8 @@ public:
 public:
  juce::AudioProcessorValueTreeState state;
  juce::SmoothedValue<float> amount,enabled; juce::SmoothedValue<float> controls[5];
- VoxDSP dsp; std::atomic<float> inputMeter{0},outputMeter{0};
+ VoxDSP dsp; std::atomic<float> inputMeter{0},outputMeter{0}; // crêtes maintenues jusqu'à lecture par l'éditeur
+ static void holdPeak(std::atomic<float>& m,float v){float cur=m.load();while(v>cur&&!m.compare_exchange_weak(cur,v)){}}
  std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
  juce::dsp::DryWetMixer<float> mixer{64};
  LiftProcessor():AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)),state(*this,nullptr,"Vox",layout()){}
@@ -83,11 +85,11 @@ public:
  void releaseResources() override{}
  void render(juce::AudioBuffer<float>& b,bool hostBypass) {
   juce::ScopedNoDenormals noDenormals;if(b.getNumSamples()==0)return;
-  float ip=0;for(int c=0;c<b.getNumChannels();++c)ip=std::max(ip,b.getMagnitude(c,0,b.getNumSamples()));inputMeter.store(ip);juce::dsp::AudioBlock<float> block(b);mixer.pushDrySamples(block);amount.setTargetValue(state.getRawParameterValue("lift")->load()/100);
+  float ip=0;for(int c=0;c<b.getNumChannels();++c)ip=std::max(ip,b.getMagnitude(c,0,b.getNumSamples()));holdPeak(inputMeter,ip);juce::dsp::AudioBlock<float> block(b);mixer.pushDrySamples(block);amount.setTargetValue(state.getRawParameterValue("lift")->load()/100);
   // Mixer smooths bypass transitions and aligns dry audio with oversampling latency.
   mixer.setWetMixProportion(hostBypass||state.getRawParameterValue("bypass")->load()>.5f?0.f:1.f);
   int k=0;for(auto id:{"compress","deess","air","warmth","output"})controls[k++].setTargetValue(state.getRawParameterValue(id)->load()/100);auto up=oversampling->processSamplesUp(block);for(size_t i=0;i<up.getNumSamples();++i){float frame[2]{};for(size_t c=0;c<up.getNumChannels();++c)frame[c]=up.getSample((int)c,(int)i);float v[5];for(int k=0;k<5;++k)v[k]=controls[k].getNextValue();dsp.tick(frame,(int)up.getNumChannels(),amount.getNextValue(),v);for(size_t c=0;c<up.getNumChannels();++c)up.setSample((int)c,(int)i,frame[c]);}
-  oversampling->processSamplesDown(block);mixer.mixWetSamples(block);float op=0;for(int c=0;c<b.getNumChannels();++c)op=std::max(op,b.getMagnitude(c,0,b.getNumSamples()));outputMeter.store(op);
+  oversampling->processSamplesDown(block);mixer.mixWetSamples(block);float op=0;for(int c=0;c<b.getNumChannels();++c)op=std::max(op,b.getMagnitude(c,0,b.getNumSamples()));holdPeak(outputMeter,op);
  }
  juce::AudioProcessorParameter* getBypassParameter() const override{return state.getParameter("bypass");}
  void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&) override{ if (! licence->isUnlocked()) { b.clear(); return; } render(b,false);}
@@ -108,8 +110,7 @@ LiftEditor::LiftEditor(LiftProcessor& p):AudioProcessorEditor(p),proc(p){setLook
 void LiftEditor::setValues(const float* v){int i=0;for(auto id:{"lift","compress","deess","air","warmth","output"}){auto* p=proc.state.getParameter(id);p->beginChangeGesture();p->setValueNotifyingHost(v[i++]/100);p->endChangeGesture();}}
 void LiftEditor::saveSlot(){int i=0;for(auto id:{"lift","compress","deess","air","warmth","output"})slots[active][i++]=proc.state.getRawParameterValue(id)->load();}
 void LiftEditor::timerCallback(){
- float v[]={proc.inputMeter.load(),proc.outputMeter.load()};
- for(int c=0;c<2;++c){levels[c]=std::max(v[c],levels[c]*.9f);history[c][head]=v[c];}head=(head+1)%180;
+ meter.push(proc.inputMeter.exchange(0.f),proc.outputMeter.exchange(0.f));meter.bypass=bypass.getToggleState();
  slotA.setToggleState(active==0,juce::dontSendNotification);slotB.setToggleState(active==1,juce::dontSendNotification);copy.setButtonText(active==0?"A > B":"B > A");repaint();
 }
 void LiftEditor::paint(juce::Graphics& g){
@@ -119,18 +120,7 @@ void LiftEditor::paint(juce::Graphics& g){
  g.setColour(border);g.drawVerticalLine(174,25,58);label(g,"VOX",{194,22,100,35},24,text,juce::Justification::left,true);
  label(g,"Une voix propre, stable et presente.",{27,99,740,25},12,dim);
  label(g,"VOCAL CHAIN",{815,99,157,25},10,accent,juce::Justification::right);
- g.setColour(screen);g.fillRoundedRectangle({27.f,140.f,946.f,245.f},7);g.setColour(border);g.drawRoundedRectangle({27.f,140.f,946.f,245.f},7,1);g.drawVerticalLine(870,140,385);
- label(g,"Niveau avant / apres",{45,153,300,22},12,text,juce::Justification::left,true);
- label(g,"Avant",{690,153,60,22},10,original);label(g,"Apres",{780,153,60,22},10,accent);
- for(int i=1;i<9;++i){g.setColour(juce::Colour(0xff25262b));g.drawVerticalLine(45+i*90,190,330);}
- for(int i=0;i<4;++i){g.setColour(juce::Colour(0xff25262b));g.drawHorizontalLine(190+i*46,45,850);}
- for(int c=0;c<2;++c){juce::Path path;for(int i=0;i<180;++i){float x=45+i*805.f/179;float y=330-juce::jlimit(0.f,1.f,history[c][(head+i)%180])*140;if(i==0)path.startNewSubPath(x,y);else path.lineTo(x,y);}g.setColour(c?accent:original);g.strokePath(path,juce::PathStrokeType(1.5f));}
- label(g,bypass.getToggleState()?"Bypass / signal original":"Enveloppes de crete / historique en temps reel",{45,344,790,24},10,dim);
- label(g,"Niveaux crete",{875,158,100,18},10,dim,juce::Justification::centred);
- for(int c=0;c<2;++c){float db=juce::Decibels::gainToDecibels(levels[c],-60.f);int x=898+c*39;label(g,c?"OUT":"IN",{(float)x-12,185,35,17},9,dim,juce::Justification::centred);
- for(int i=0;i<20;++i){g.setColour(db>=-48+i*2.4f?(i>18?juce::Colour(0xfff18177):accent):border);g.fillRect(x,331-i*6,9,4);}
- label(g,db<=-60?"-inf":juce::String(db,1),{(float)x-15,339,40,18},9,dim,juce::Justification::centred);}
- label(g,levels[1]>=1?"CLIP SORTIE":"Clip",{875,362,100,17},9,levels[1]>=1?juce::Colour(0xffff9385):dim,juce::Justification::centred);
+ voxmeter::draw(g,{27.f,140.f,946.f,245.f},meter);
  const char* names[]={"Clean","De-ess","Air","Warmth","Output"};float xx[]={38,192,550,704,850};
  for(int i=0;i<5;++i)label(g,names[i],{xx[i],421,i==4?125.f:140.f,22},12,text,juce::Justification::centred,true);
  label(g,"COMPRESS",{344,602,194,32},19,text,juce::Justification::centred,true);

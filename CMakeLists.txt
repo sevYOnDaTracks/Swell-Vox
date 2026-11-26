@@ -26,3 +26,8 @@ target_link_libraries(SwellVOX PRIVATE monocypher juce::juce_cryptography VoxAss
 enable_testing()
 add_executable(VoxDSPTest Tests/DSPTest.cpp)
 add_test(NAME VoxDSP COMMAND VoxDSPTest)
+# Rendu hors ligne de l'indicateur avant / après (captures de conception).
+juce_add_console_app(VoxMeterSnapshot PRODUCT_NAME "VoxMeterSnapshot")
+target_sources(VoxMeterSnapshot PRIVATE Tests/MeterSnapshot.cpp)
+target_compile_definitions(VoxMeterSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+target_link_libraries(VoxMeterSnapshot PRIVATE juce::juce_graphics juce::juce_audio_basics PUBLIC juce::juce_recommended_config_flags)
