@@ -26,13 +26,12 @@ jobs:
           cd build/SwellVOX_artefacts/Release
           ditto -c -k --keepParent VST3 ../../../package/Swell-VOX-macOS-VST3.zip
           ditto -c -k --keepParent AU ../../../package/Swell-VOX-macOS-AU.zip
-          ditto -c -k --keepParent Standalone ../../../package/Swell-VOX-macOS-Standalone.zip
       - name: Package Windows binaries
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path package -Force
-          Compress-Archive -Path 'build/SwellVOX_artefacts/Release/VST3/*.vst3', 'build/SwellVOX_artefacts/Release/Standalone/*.exe' -DestinationPath 'package/Swell-VOX-Windows.zip'
+          Compress-Archive -Path 'build/SwellVOX_artefacts/Release/VST3/*.vst3' -DestinationPath 'package/Swell-VOX-Windows.zip'
       - uses: actions/upload-artifact@v4
         with:
           name: Swell-VOX-${{ runner.os }}
