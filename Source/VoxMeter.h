@@ -4,6 +4,7 @@
 #include <juce_graphics/juce_graphics.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <cmath>
+#include "SwellLang.h"
 
 namespace voxmeter {
 
@@ -80,9 +81,9 @@ inline void keys(juce::Graphics& g, juce::Rectangle<float> area, juce::Colour be
 {
     float x = area.getX(), y = area.getY();
     g.setColour(before); g.fillEllipse(x, y + 7, 7, 7);
-    text(g, "Avant", { x + 13, y, 60, 21 }, 12, ink);
+    text(g, swell::tr("Before", "Avant", "Antes"), { x + 13, y, 60, 21 }, 12, ink);
     g.setColour(after); g.fillEllipse(x + 70, y + 7, 7, 7);
-    text(g, juce::String::fromUTF8("Après"), { x + 83, y, 60, 21 }, 12, ink);
+    text(g, swell::tr("After", "Après", "Después"), { x + 83, y, 60, 21 }, 12, ink);
 }
 
 inline void clipNote(juce::Graphics& g, const State& s, juce::Rectangle<float> area, juce::Colour ink)

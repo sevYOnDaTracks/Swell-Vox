@@ -4,6 +4,7 @@
 #include "BinaryData.h"
 #include "VoxDSP.h"
 #include "VoxMeter.h"
+#include "SwellLang.h"
 class LiftProcessor;
 namespace {
 const juce::Colour background{0xff1b1c20}, border{0xff34353b};
@@ -36,7 +37,7 @@ class LiftEditor : public juce::AudioProcessorEditor,private juce::Timer {
  LiftProcessor& proc;LiftLook look;juce::Slider knob; juce::Slider extra[5]; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachments[5];juce::TextButton bypass{"Bypass"};juce::Image logo;
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ka;
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ba;
- juce::ComboBox presets;juce::TextButton reset{"Retablir"},slotA{"A"},slotB{"B"},copy{"A > B"};
+ juce::ComboBox presets;juce::TextButton reset{swell::tr("Reset", "Rétablir", "Restablecer")},slotA{"A"},slotB{"B"},copy{"A > B"};
  float slots[2][6]={{35,25,25,25,25,50},{35,25,25,25,25,50}};
  float scale=1.f; int active=0;voxmeter::State meter;
  void setValues(const float*);void saveSlot();void timerCallback() override;
@@ -73,7 +74,7 @@ public:
  std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
  juce::dsp::DryWetMixer<float> mixer{64};
  LiftProcessor():AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)),state(*this,nullptr,"Vox",layout()){}
- static juce::AudioProcessorValueTreeState::ParameterLayout layout(){juce::AudioProcessorValueTreeState::ParameterLayout l;l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"lift",1},"Clean",juce::NormalisableRange<float>(0,100,.1f),35.f));l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"bypass",1},"Bypass",false));for(auto id:{"compress","deess","air","warmth","output"})l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id,1},id,juce::NormalisableRange<float>(0,100,.1f),juce::String(id)=="output"?50.f:25.f));return l;}
+ static juce::AudioProcessorValueTreeState::ParameterLayout layout(){juce::AudioProcessorValueTreeState::ParameterLayout l;l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"lift",1},swell::tr("Clean","Clean","Limpieza"),juce::NormalisableRange<float>(0,100,.1f),35.f));l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"bypass",1},"Bypass",false));const auto names=swell::tr({{"Compress","Compress","Compresión"},{"De-ess","De-ess","De-ess"},{"Air","Air","Aire"},{"Warmth","Warmth","Calidez"},{"Output","Output","Salida"}});int n=0;for(auto id:{"compress","deess","air","warmth","output"})l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id,1},names[n++],juce::NormalisableRange<float>(0,100,.1f),juce::String(id)=="output"?50.f:25.f));return l;}
  const juce::String getName() const override{return "Swell VOX";}
  bool acceptsMidi()const override{return false;}bool producesMidi()const override{return false;}double getTailLengthSeconds()const override{return 0;}
  bool isBusesLayoutSupported(const BusesLayout& l)const override{return (l.getMainOutputChannelSet()==juce::AudioChannelSet::mono()||l.getMainOutputChannelSet()==juce::AudioChannelSet::stereo())&&l.getMainOutputChannelSet()==l.getMainInputChannelSet();}
@@ -118,16 +119,16 @@ void LiftEditor::paint(juce::Graphics& g){
  g.drawImageWithin(logo,28,26,32,29,juce::RectanglePlacement::centred);
  label(g,"swell",{73,18,90,35},25,text,juce::Justification::left,true);label(g,"A U D I O",{75,50,90,15},8,dim);
  g.setColour(border);g.drawVerticalLine(174,25,58);label(g,"VOX",{194,22,100,35},24,text,juce::Justification::left,true);
- label(g,"Une voix propre, stable et presente.",{27,99,740,25},12,dim);
+ label(g,swell::tr("A clean, steady, present voice.","Une voix propre, stable et présente.","Una voz limpia, estable y presente."),{27,99,740,25},12,dim);
  label(g,"VOCAL CHAIN",{815,99,157,25},10,accent,juce::Justification::right);
  voxmeter::draw(g,{27.f,140.f,946.f,245.f},meter);
- const char* names[]={"Clean","De-ess","Air","Warmth","Output"};float xx[]={38,192,550,704,850};
+ static const auto names=swell::tr({{"Clean","Clean","Limpieza"},{"De-ess","De-ess","De-ess"},{"Air","Air","Aire"},{"Warmth","Warmth","Calidez"},{"Output","Output","Salida"}});float xx[]={38,192,550,704,850};
  for(int i=0;i<5;++i)label(g,names[i],{xx[i],421,i==4?125.f:140.f,22},12,text,juce::Justification::centred,true);
- label(g,"COMPRESS",{344,602,194,32},19,text,juce::Justification::centred,true);
+ label(g,swell::tr("COMPRESS","COMPRESS","COMPRESIÓN"),{344,602,194,32},19,text,juce::Justification::centred,true);
  label(g,"FET + OPTO",{344,635,194,18},10,dim,juce::Justification::centred);
- const char* hints[]={"Graves nets","Sifflantes douces","Clarte","Couleur","-12 / +12 dB"};
+ static const auto hints=swell::tr({{"Clean lows","Graves nets","Graves limpios"},{"Softer sibilance","Sifflantes douces","Sibilantes suaves"},{"Clarity","Clarté","Claridad"},{"Colour","Couleur","Color"},{"-12 / +12 dB","-12 / +12 dB","-12 / +12 dB"}});
  for(int i=0;i<5;++i)label(g,hints[i],{xx[i],599,i==4?125.f:140.f,20},10,dim,juce::Justification::centred);
  label(g,"v" JucePlugin_VersionString "  /  by @sevyondatracks",{740,676,232,33},12,dim,juce::Justification::right);
- label(g,"Nettoyer / Stabiliser / Adoucir / Colorer",{27,676,435,33},11,accent);
+ label(g,swell::tr("Clean / Stabilise / Soften / Colour","Nettoyer / Stabiliser / Adoucir / Colorer","Limpiar / Estabilizar / Suavizar / Colorear"),{27,676,435,33},11,accent);
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new LiftProcessor();}
